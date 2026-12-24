@@ -12,18 +12,26 @@ BIN_DIR="$ROOTFS/usr/local/bin"
 test -d "$BIN_DIR"
 
 patched=0
-seen=""
+declare -A seen=()
 
 patch_one() {
-    local path="$1" target kind old_interp interp
+    local path="$1" target base kind old_interp interp
     [ -e "$path" ] || return 0
     target="$(readlink -f "$path")"
     [ -f "$target" ] || return 0
 
-    case "\n$seen\n" in
-        *"\n$target\n"*) return 0 ;;
+    if [ -n "${seen[$target]+x}" ]; then
+        return 0
+    fi
+    seen["$target"]=1
+
+    base="$(basename "$target")"
+    case "$base" in
+        *-preloader)
+            echo "Skipping preloader binary: $target"
+            return 0
+            ;;
     esac
-    seen="${seen}${target}\n"
 
     kind="$(file -b "$target" || true)"
     case "$kind" in
@@ -49,7 +57,7 @@ patch_one() {
 }
 
 # Explicitly cover Wine launch binaries across bin and lib/wine directories
-for name in wine wine64 wineserver wine-preloader wine64-preloader wine-arm64; do
+for name in wine wine64 wineserver wine-arm64; do
     patch_one "$BIN_DIR/$name"
     patch_one "$ROOTFS/usr/local/lib/wine/aarch64-unix/$name"
 done
@@ -63,5 +71,17 @@ if [ "$patched" -eq 0 ]; then
     echo "ERROR: no ARM64 ELF Wine/helper binaries were patched" >&2
     exit 1
 fi
+
+# Strictly verify core Wine launchers carry the Android glibc PT_INTERP.
+for required in "$BIN_DIR/wine" "$BIN_DIR/wineserver" "$ROOTFS/usr/local/lib/wine/aarch64-unix/wine"; do
+    if [ -e "$required" ]; then
+        target="$(readlink -f "$required")"
+        interp="$(patchelf --print-interpreter "$target")"
+        if [ "$interp" != "$INTERPRETER" ]; then
+            echo "ERROR: $target has unexpected PT_INTERP: $interp (expected $INTERPRETER)" >&2
+            exit 1
+        fi
+    fi
+done
 
 echo "Patched $patched unique ARM64 ELF binaries."

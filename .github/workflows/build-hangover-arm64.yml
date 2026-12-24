@@ -41,7 +41,7 @@ jobs:
           set -euo pipefail
           sudo sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/ubuntu.sources || true
           sudo apt-get update
-          sudo apt-get install -y build-essential clang lld flex bison gettext pkg-config python3 curl jq unzip xz-utils zstd dpkg-dev fakeroot
+          sudo apt-get install -y build-essential clang lld flex bison gettext pkg-config python3 curl jq unzip xz-utils zstd dpkg-dev fakeroot patchelf file
           sudo apt-get build-dep -y wine || true
 
       - name: Download and expose LLVM-MinGW
@@ -98,7 +98,13 @@ jobs:
       - name: Build Hangover Wine
         working-directory: third_party/hangover/wine/build
         shell: bash
-        run: make -j"$(nproc)" 2>&1 | tee build.log
+        run: |
+          set -euo pipefail
+          if ! make -j"$(nproc)" 2>&1 | tee build.log; then
+            echo "=== MAKE FAILED: DUMPING ERRORS ==="
+            grep -E "(error:|undefined reference|fatal error:)" build.log | head -n 30 || tail -n 50 build.log
+            exit 1
+          fi
 
       - name: Install runtime into staging root
         working-directory: third_party/hangover/wine/build
@@ -108,6 +114,8 @@ jobs:
           mkdir -p "$GITHUB_WORKSPACE/artifacts/rootfs"
           make DESTDIR="$GITHUB_WORKSPACE/artifacts/rootfs" install
           ln -sf wine "$GITHUB_WORKSPACE/artifacts/rootfs/usr/local/bin/wine-arm64"
+          chmod +x "$GITHUB_WORKSPACE/scripts/patch-arm64-runtime.sh"
+          "$GITHUB_WORKSPACE/scripts/patch-arm64-runtime.sh" "$GITHUB_WORKSPACE/artifacts/rootfs"
           chmod +x "$GITHUB_WORKSPACE/artifacts/rootfs/usr/local/bin/wine" "$GITHUB_WORKSPACE/artifacts/rootfs/usr/local/bin/wine-arm64" "$GITHUB_WORKSPACE/artifacts/rootfs/usr/local/bin/wineserver"
           test -e "$GITHUB_WORKSPACE/artifacts/rootfs/usr/local/bin/wine"
           test -e "$GITHUB_WORKSPACE/artifacts/rootfs/usr/local/bin/wine-arm64"

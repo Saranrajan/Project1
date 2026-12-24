@@ -18,7 +18,9 @@ public final class NativeGuestDispatcher {
             String[] tokens = ProcessHelper.splitCommand(guestExecutable);
             StringBuilder command = new StringBuilder(nativeWine.getPath());
             for (int j = 0; j < tokens.length; j++) {
-                if (j == 0 && (tokens[0].equals("wine") || tokens[0].endsWith("/wine"))) continue;
+                String t0 = stripQuotes(tokens[0]);
+                if (j == 0 && (t0.equals("wine") || t0.equals("wine64") || t0.equals("wine-arm64")
+                        || t0.endsWith("/wine") || t0.endsWith("/wine64") || t0.endsWith("/wine-arm64"))) continue;
                 command.append(' ').append(quoteIfNeeded(tokens[j]));
             }
             return command.toString();
@@ -51,10 +53,19 @@ public final class NativeGuestDispatcher {
         return false;
     }
 
+    /** Returns true when buildCommand selected a native ARM64 Wine binary instead of Box64. */
+    public static boolean usesNativeWine(File rootDir, String command) {
+        if (command == null || command.isEmpty()) return false;
+        File nativeWine = findNativeWine(rootDir);
+        if (nativeWine == null) return false;
+        String prefix = nativeWine.getPath();
+        return command.equals(prefix) || command.startsWith(prefix + " ");
+    }
+
     private static File findNativeWine(File rootDir) {
         File[] candidates = {
-            new File(rootDir, "/usr/local/bin/wine-arm64"),
             new File(rootDir, "/usr/local/bin/wine"),
+            new File(rootDir, "/usr/local/bin/wine-arm64"),
             new File(rootDir, "/usr/local/bin/wine64")
         };
         for (File candidate : candidates) {

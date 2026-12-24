@@ -41,5 +41,15 @@ for file_path in wine_dir.rglob("*.[ch]"):
             file_path.write_text(new_content, encoding="utf-8")
             patched_count += 1
             print(f"Successfully patched: {file_path}")
+    elif 'getenv("TMPDIR")' in content and ".wine-%u" in content:
+        patched_count += 1
+        print(f"Already patched: {file_path}")
 
 print(f"Total Wine source files patched for TMPDIR: {patched_count}")
+if patched_count < 2:
+    print(
+        f"Error: Expected to patch at least 2 Wine files (ntdll/unix/server.c and server/request.c), "
+        f"patched {patched_count}",
+        file=sys.stderr,
+    )
+    sys.exit(1)
