@@ -40,10 +40,13 @@ if count != 1:
 # Inject native Wine env vars right after command selection and ONLY when native Wine is actually launched.
 exec_anchor = '        return ProcessHelper.exec(command, envVars, rootDir, (status) -> {\n'
 arm_env = '''        if (NativeGuestDispatcher.usesNativeWine(rootDir, command)) {
-            if (!envVars.has("WINELOADERNOEXEC")) envVars.put("WINELOADERNOEXEC", "1");
+            if (!envVars.has("GLIBC_TUNABLES")) envVars.put("GLIBC_TUNABLES", "glibc.malloc.mmap_threshold=1");
+            if (!envVars.has("MALLOC_MMAP_THRESHOLD_")) envVars.put("MALLOC_MMAP_THRESHOLD_", "0");
             if (!envVars.has("WINEDLLPATH")) envVars.put("WINEDLLPATH", rootDir+"/usr/local/lib/wine");
             if (!envVars.has("WINESERVER")) envVars.put("WINESERVER", rootDir+"/usr/local/bin/wineserver");
             if (!envVars.has("WINELOADER")) envVars.put("WINELOADER", rootDir+"/usr/local/bin/wine");
+            if (!envVars.has("HODLL64")) envVars.put("HODLL64", "libarm64ecfex.dll");
+            if (!envVars.has("HODLL")) envVars.put("HODLL", "wowbox64.dll");
             envVars.put("LD_LIBRARY_PATH", rootDir+"/usr/local/lib:"+rootDir+"/usr/local/lib/wine/aarch64-unix:"+rootDir+"/usr/lib/aarch64-linux-gnu:"+rootDir+"/lib:"+rootFS.getLibDir().getPath());
         }
 
@@ -55,7 +58,7 @@ launcher.write_text(text2, encoding="utf-8")
 
 # 2. Patch RootFSInstaller.java
 text = rootfs.read_text(encoding="utf-8")
-text2, count = re.subn(r'LATEST_VERSION = \d+', 'LATEST_VERSION = 43', text, count=1)
+text2, count = re.subn(r'LATEST_VERSION = \d+', 'LATEST_VERSION = 44', text, count=1)
 if count != 1:
     raise SystemExit("Unexpected RootFSInstaller version; refusing to patch")
 

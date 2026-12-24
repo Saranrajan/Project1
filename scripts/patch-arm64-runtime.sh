@@ -84,4 +84,26 @@ for required in "$BIN_DIR/wine" "$BIN_DIR/wineserver" "$ROOTFS/usr/local/lib/win
     fi
 done
 
+# Verify wine-preloader was not corrupted (regression check against patchelf filling entry with 0x5a5a5a5a).
+PRELOADER="$ROOTFS/usr/local/lib/wine/aarch64-unix/wine-preloader"
+if [ -f "$PRELOADER" ]; then
+    python3 - "$PRELOADER" <<'PY'
+import pathlib, struct, sys
+p = pathlib.Path(sys.argv[1])
+b = p.read_bytes()
+e_entry, e_phoff = struct.unpack_from('<QQ', b, 24)
+e_phentsize, e_phnum = struct.unpack_from('<HH', b, 54)
+for i in range(e_phnum):
+    p_type, p_flags, p_offset, p_vaddr, p_paddr, p_filesz, p_memsz, p_align = struct.unpack_from('<IIQQQQQQ', b, e_phoff + i * e_phentsize)
+    if p_type == 1 and p_vaddr <= e_entry < p_vaddr + p_filesz:
+        foff = p_offset + (e_entry - p_vaddr)
+        first = struct.unpack_from('<I', b, foff)[0]
+        if first == 0x5a5a5a5a:
+            raise SystemExit(f"ERROR: {p} entry point {hex(e_entry)} is corrupted (0x5a5a5a5a)")
+        print(f"Verified wine-preloader entry {hex(e_entry)} first insn: {first:08x}")
+        sys.exit(0)
+raise SystemExit(f"ERROR: could not locate PT_LOAD for {p} entry {hex(e_entry)}")
+PY
+fi
+
 echo "Patched $patched unique ARM64 ELF binaries."

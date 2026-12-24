@@ -42,7 +42,7 @@ jobs:
           set -euo pipefail
           sudo sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/ubuntu.sources || true
           sudo apt-get update
-          sudo apt-get install -y build-essential clang lld flex bison gettext pkg-config python3 curl jq unzip xz-utils zstd dpkg-dev fakeroot patchelf
+          sudo apt-get install -y build-essential clang lld cmake ninja-build nasm flex bison gettext pkg-config python3 curl jq unzip xz-utils zstd dpkg-dev fakeroot patchelf file
           sudo apt-get build-dep -y wine || true
 
       - name: Download and expose LLVM-MinGW
@@ -107,6 +107,50 @@ jobs:
             exit 1
           fi
 
+      - name: Build FEX ARM64EC DLL (x86_64 emulation)
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf third_party/hangover/fex/build_ec
+          mkdir -p third_party/hangover/fex/build_ec
+          cd third_party/hangover/fex/build_ec
+          cmake -G Ninja \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_TOOLCHAIN_FILE=../Data/CMake/toolchain_mingw.cmake \
+            -DENABLE_LTO=False \
+            -DMINGW_TRIPLE=arm64ec-w64-mingw32 \
+            -DBUILD_TESTS=False \
+            .. 2>&1 | tee cmake-ec.log
+          if ! cmake --build . --target arm64ecfex -j"$(nproc)" 2>&1 | tee build-ec.log; then
+            echo "=== FEX ARM64EC BUILD FAILED ==="
+            grep -E "(error:|fatal error:|undefined reference)" build-ec.log | head -n 40 || tail -n 60 build-ec.log
+            exit 1
+          fi
+          test -f Bin/libarm64ecfex.dll
+          ls -lh Bin/libarm64ecfex.dll
+
+      - name: Build Box64 WoW64 DLL (i386 emulation)
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf third_party/hangover/box64/build_pe
+          mkdir -p third_party/hangover/box64/build_pe
+          cd third_party/hangover/box64/build_pe
+          CC_BIN="$(command -v aarch64-linux-gnu-gcc || command -v gcc)"
+          cmake \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER="$CC_BIN" \
+            -DARM_DYNAREC=ON \
+            -DWOW64=ON \
+            .. 2>&1 | tee cmake-wowbox64.log
+          if ! make -j"$(nproc)" wowbox64 2>&1 | tee build-wowbox64.log; then
+            echo "=== BOX64 WOW64 BUILD FAILED ==="
+            grep -E "(error:|fatal error:|undefined reference)" build-wowbox64.log | head -n 40 || tail -n 60 build-wowbox64.log
+            exit 1
+          fi
+          test -f wowbox64-prefix/src/wowbox64-build/wowbox64.dll
+          ls -lh wowbox64-prefix/src/wowbox64-build/wowbox64.dll
+
       - name: Stage runtime and patch Android ELF loader paths
         working-directory: third_party/hangover/wine/build
         shell: bash
@@ -116,6 +160,11 @@ jobs:
           mkdir -p "$GITHUB_WORKSPACE/artifacts/rootfs"
           make DESTDIR="$GITHUB_WORKSPACE/artifacts/rootfs" install
           ln -sf wine "$GITHUB_WORKSPACE/artifacts/rootfs/usr/local/bin/wine-arm64"
+          mkdir -p "$GITHUB_WORKSPACE/artifacts/rootfs/usr/local/lib/wine/aarch64-windows"
+          cp "$GITHUB_WORKSPACE/third_party/hangover/fex/build_ec/Bin/libarm64ecfex.dll" \
+             "$GITHUB_WORKSPACE/artifacts/rootfs/usr/local/lib/wine/aarch64-windows/libarm64ecfex.dll"
+          cp "$GITHUB_WORKSPACE/third_party/hangover/box64/build_pe/wowbox64-prefix/src/wowbox64-build/wowbox64.dll" \
+             "$GITHUB_WORKSPACE/artifacts/rootfs/usr/local/lib/wine/aarch64-windows/wowbox64.dll"
           chmod +x "$GITHUB_WORKSPACE/scripts/patch-arm64-runtime.sh"
           "$GITHUB_WORKSPACE/scripts/patch-arm64-runtime.sh" "$GITHUB_WORKSPACE/artifacts/rootfs"
 
@@ -123,6 +172,8 @@ jobs:
             path="$GITHUB_WORKSPACE/artifacts/rootfs/usr/local/bin/$required"
             test -e "$path"
           done
+          test -f "$GITHUB_WORKSPACE/artifacts/rootfs/usr/local/lib/wine/aarch64-windows/libarm64ecfex.dll"
+          test -f "$GITHUB_WORKSPACE/artifacts/rootfs/usr/local/lib/wine/aarch64-windows/wowbox64.dll"
 
       - name: Package runtime artifact
         shell: bash
@@ -210,7 +261,7 @@ jobs:
           test -f winlator-app/app/src/main/assets/native_arm64_wine.tzst
           grep -q 'NativeGuestDispatcher.buildCommand' winlator-app/app/src/main/java/com/winlator/xenvironment/components/GuestProgramLauncherComponent.java
           grep -q 'native_arm64_wine.tzst' winlator-app/app/src/main/java/com/winlator/xenvironment/RootFSInstaller.java
-          grep -q 'LATEST_VERSION = 43' winlator-app/app/src/main/java/com/winlator/xenvironment/RootFSInstaller.java
+          grep -q 'LATEST_VERSION = 44' winlator-app/app/src/main/java/com/winlator/xenvironment/RootFSInstaller.java
 
       - name: Build debug APK
         working-directory: winlator-app
